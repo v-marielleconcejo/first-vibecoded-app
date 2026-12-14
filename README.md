@@ -2,8 +2,7 @@
 First vibecoded app ever, put on the 2026 Universe badge
 
 
-# Hello GitHub!
-
+Hello GitHub!
 My name is Marielle.
 I work in Workplace Experience.
 This is my first GitHub project!
