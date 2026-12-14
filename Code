@@ -1,0 +1,179 @@
+See the code in Python:
+
+import os
+import random
+import sys
+
+APP_DIR = "/system/apps/cuisine_picker"
+os.chdir(APP_DIR)
+sys.path.insert(0, APP_DIR)
+
+from badgeware import State
+
+CUISINES = [ ... 125 names ... ]
+
+BG = color.rgb(13, 17, 23)
+FG = color.rgb(230, 237, 243)
+DIM = color.rgb(110, 118, 129)
+ACCENT = color.rgb(211, 250, 55)
+GREEN = color.rgb(63, 185, 80)
+RED = color.rgb(248, 81, 73)
+
+screen.font = font.nope
+
+eating = image.load("assets/mona-eating.png").spritesheet(12, 1)
+idle_mona = image.load("assets/mona-default.png").spritesheet(11, 1)
+
+state = {"off": []}
+State.load("cuisine_picker", state)
+
+mode = "pick"
+result = None
+spin_left = 0
+spin_next = 0
+cursor = 0
+top = 0
+ROW_H = 11
+
+
+def enabled():
+    return [c for c in CUISINES if c not in state["off"]]
+
+
+def save():
+    State.save("cuisine_picker", state)
+
+
+def center(text, y, pen):
+    screen.pen = pen
+    w, _ = screen.measure_text(text)
+    screen.text(text, (screen.width - w) // 2, y)
+
+
+def fit(text, width):
+    while len(text) > 1 and screen.measure_text(text)[0] > width:
+        text = text[:-1]
+    return text
+
+
+def center_wrapped(text, y, pen):
+    w = screen.width - 8
+    if screen.measure_text(text)[0] <= w:
+        center(text, y, pen)
+        return
+    a = b = None
+    if " - " in text:
+        a, b = text.rsplit(" - ", 1)
+    if a is None or screen.measure_text(a)[0] > w:
+        words = text.split(" ")
+        a = words[0]
+        i = 1
+        while i < len(words) - 1 and screen.measure_text(a + " " + words[i])[0] <= w:
+            a += " " + words[i]
+            i += 1
+        b = " ".join(words[i:])
+    center(fit(a, w), y - 6, pen)
+    center(fit(b, w), y + 6, pen)
+
+
+def draw_mona(eat):
+    sheet, n = (eating, 12) if eat else (idle_mona, 11)
+    frame = (badge.ticks // 100) % n
+    screen.blit(sheet.sprite(frame, 0), rect(57, 62, 46, 46) if eat else rect(59, 62, 42, 36))
+
+
+def update_pick():
+    global result, spin_left, spin_next, mode
+    pool = enabled()
+
+    if (badge.pressed(BUTTON_SELECT) or badge.pressed(BUTTON_LEFT)) and spin_left == 0 and pool:
+        spin_left = 1200
+        spin_next = 0
+    if badge.pressed(BUTTON_MENU):
+        mode = "edit"
+
+    if spin_left > 0:
+        spin_left -= badge.ticks_delta
+        spin_next -= badge.ticks_delta
+        if spin_next <= 0:
+            result = random.choice(pool)
+            spin_next = 60 + (1200 - max(spin_left, 0)) // 8  # slow down
+        if spin_left <= 0:
+            spin_left = 0
+
+    screen.pen = BG
+    screen.rectangle(screen.clip)
+    center("What should we eat?", 6, DIM)
+    if not CUISINES:
+        center("No cuisines yet", 42, DIM)
+    elif not pool:
+        center("No cuisines enabled", 42, RED)
+    elif result is None:
+        center("Press SELECT", 42, ACCENT)
+    else:
+        center_wrapped(result, 42, ACCENT if spin_left == 0 else FG)
+    draw_mona(spin_left > 0 or result is not None)
+    center("SELECT spin  MENU edit", screen.height - 12, DIM)
+
+
+def update_edit():
+    global mode, cursor, top
+    n = len(CUISINES)
+    visible = (screen.height - 24) // ROW_H
+
+    if n == 0:
+        if badge.pressed(BUTTON_MENU) or badge.pressed(BUTTON_BACK):
+            mode = "pick"
+        screen.pen = BG
+        screen.rectangle(screen.clip)
+        center("Edit list (empty)", 2, ACCENT)
+        center("No cuisines yet", 50, DIM)
+        return
+
+    if badge.pressed(BUTTON_DOWN):
+        cursor = (cursor + 1) % n
+    if badge.pressed(BUTTON_UP):
+        cursor = (cursor - 1) % n
+    if badge.pressed(BUTTON_SELECT) or badge.pressed(BUTTON_LEFT):
+        name = CUISINES[cursor]
+        if name in state["off"]:
+            state["off"].remove(name)
+        else:
+            state["off"].append(name)
+        save()
+    if badge.pressed(BUTTON_MENU) or badge.pressed(BUTTON_BACK):
+        mode = "pick"
+
+    if cursor < top:
+        top = cursor
+    if cursor >= top + visible:
+        top = cursor - visible + 1
+
+    screen.pen = BG
+    screen.rectangle(screen.clip)
+    center("Edit list (%d/%d on)" % (len(enabled()), n), 2, ACCENT)
+    for i in range(visible):
+        idx = top + i
+        if idx >= n:
+            break
+        name = CUISINES[idx]
+        on = name not in state["off"]
+        y = 14 + i * ROW_H
+        if idx == cursor:
+            screen.pen = color.rgb(33, 38, 45)
+            screen.rectangle(rect(0, y - 1, screen.width, ROW_H))
+        screen.pen = GREEN if on else RED
+        screen.text("[x]" if on else "[ ]", 4, y)
+        screen.pen = FG if on else DIM
+        screen.text(fit(name, screen.width - 34), 32, y)
+    center("SELECT toggle", screen.height - 10, DIM)
+
+
+def update():
+    if mode == "pick":
+        update_pick()
+    else:
+        update_edit()
+
+
+run(update)
